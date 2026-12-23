@@ -1326,7 +1326,8 @@ def test_retract_restores_async_audio_on_new_slot(runner: VoxCPMModelRunner) -> 
         stream=None,
         arena=SimpleNamespace(layer_tables=[history]),
     )
-    runner.model.acquire_row.side_effect = [0, 1]
+    pool = runner.model.model.state_pool
+    runner.model.acquire_row, runner.model.reset_request = pool.acquire, pool.reset
     runner.model.get_input_embeddings.return_value = nn.Embedding(4, 1)
     request_data = engine_io.VoxCPMSGLangRequestData(
         input_ids=torch.tensor([1]),
@@ -1369,6 +1370,7 @@ def test_retract_restores_async_audio_on_new_slot(runner: VoxCPMModelRunner) -> 
         )
     )
     runner.on_request_retracted("speech")
+    pool.acquire("other")
     history[0].zero_()
     runner.ring_latents_host[0].zero_()
     runner.before_prefill(batch, Mock(), [request])
@@ -1380,6 +1382,41 @@ def test_retract_restores_async_audio_on_new_slot(runner: VoxCPMModelRunner) -> 
     expected = torch.Generator().manual_seed(7)
     torch.randn(1, generator=expected)
     torch.testing.assert_close(noise[0], torch.randn(1, generator=expected))
+
+
+@pytest.mark.parametrize("patches_per_decode", [1, 2])
+def test_retract_keeps_incremental_decoder_state(
+    runner: VoxCPMModelRunner, patches_per_decode: int
+) -> None:
+    """A retraction dropped waiting patches and decoded later ones without context."""
+    runner.streaming_decoder = BatchedStreamingVAEDecoder(
+        TinyDecoder(), CausalConv1d, CausalTransposeConv1d
+    )
+    runner.streaming_decoder.decode_policy = "window"
+    runner.vae_decode_patch_count = patches_per_decode
+    runner.model.acquire_row.side_effect = range(4)
+    request_data = engine_io.VoxCPMSGLangRequestData(
+        state=VoxCPMState(
+            generation_kwargs={
+                "temperature": 1.0,
+                "cfg_value": 2.0,
+                "min_len": 2,
+                "max_new_tokens": 4,
+                "streaming_prefix_len": 3,
+            }
+        )
+    )
+    requests = [SimpleNamespace(request_id="speech", data=request_data)]
+    for step_count in range(1, 5):
+        runner.before_prefill(Mock(), Mock(), requests)
+        runner.decode_and_collect(
+            latents=torch.full((1, 1, 1), float(step_count)),
+            stop_flags=torch.zeros(1),
+            step_counts=[step_count],
+            requests=requests,
+        )
+        runner.on_request_retracted("speech")
+    assert torch.cat(request_data.generated_audio).tolist() == [1.0, 3.0, 6.0, 9.0]
 
 
 @pytest.mark.parametrize("batch_failure", [False, True])

@@ -215,7 +215,7 @@ class VoxCPMModelRunner(ModelRunner):
 
     def on_request_retracted(self, request_id: str) -> None:
         self.flush_audio_queue()
-        runtime = self.request_states.get(request_id)
+        runtime = self.request_states.pop(request_id, None)
         if (
             runtime is not None
             and runtime.request_data is not None
@@ -229,7 +229,8 @@ class VoxCPMModelRunner(ModelRunner):
                 ]
         else:
             pass
-        self.reset_request(request_id)
+        # note (abinzzz): The streaming decoder keys its state by request ID, so a resumed request continues from it.
+        self.model.reset_request(request_id)
 
     def before_prefill(
         self,
@@ -251,6 +252,7 @@ class VoxCPMModelRunner(ModelRunner):
                 row = int(self.model.acquire_row(sched_req.request_id))
                 self.request_states[sched_req.request_id] = RequestRuntime(
                     row=row,
+                    pending_vae_latents=sched_req.data.pending_vae_latents,
                     request_data=sched_req.data,
                     launched_steps=sched_req.data.step_count_done,
                 )
