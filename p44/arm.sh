@@ -7,9 +7,13 @@ ARM=$1 OUT=$2 LEVELS=$3; mkdir "$OUT"
 REV=$(git rev-parse HEAD) URL=ws://127.0.0.1:$PORT/v1/realtime
 COMMON=(--url "$URL" --profile personaplex --server-revision "$REV" --model "$MODEL")
 START=$(date +%s)
-p44/serve.sh "$ARM" "$OUT/server.log" & SERVER=$!; echo "$SERVER" > "$OUT/server.pid"
+setsid p44/serve.sh "$ARM" "$OUT/server.log" & SERVER=$!; echo "$SERVER" > "$OUT/server.pid"
 nvidia-smi --query-gpu=timestamp,memory.used,utilization.gpu,clocks.sm,temperature.gpu --format=csv,noheader,nounits -i "$CUDA_VISIBLE_DEVICES" -lms 200 > "$OUT/gpu.csv" & MONITOR=$!
-stop() { kill "$SERVER" "$MONITOR" 2>/dev/null || true; wait 2>/dev/null || true; }  # only the two processes started above
+stop() {  # only the server with its workers, which setsid put into a group of their own, and the monitor
+  kill -- "-$SERVER" 2>/dev/null || true; kill "$MONITOR" 2>/dev/null || true; wait 2>/dev/null || true
+  for _ in $(seq 30); do kill -0 -- "-$SERVER" 2>/dev/null || return 0; sleep 1; done
+  echo "$ARM: processes of group $SERVER are still alive"
+}
 trap stop EXIT
 until curl -sf "http://127.0.0.1:$PORT/v1/realtime/capabilities" > "$OUT/capabilities.json"; do
   kill -0 "$SERVER" || { echo "$ARM: the server ended"; tail -30 "$OUT/server.log"; exit 1; }; sleep 2; done
@@ -26,4 +30,4 @@ print(level["concurrency"], "miss", level["unit_miss_rate"], "lag", level["unit_
 sys.exit(level["unit_miss_rate"] > 0.01)
 P
 done
-grep -i "attention.backend\|quantiz\|kv.cache.dtype\|max_total_num_tokens\|KV Cache is allocated\|Load weight end\|FP8\|scal" "$OUT/server.log" | cut -c1-400 | sort -u | head -40
+grep -i "attention.backend\|quantiz\|kv.cache.dtype\|max_total_num_tokens\|KV Cache is allocated\|Load weight end\|FP8\|scal" "$OUT/server.log" | cut -c1-400 | sort -u | head -40 || true
