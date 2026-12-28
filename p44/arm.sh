@@ -1,5 +1,5 @@
 #!/bin/bash
-# arm.sh ARM OUT LEVELS: fresh server, one cold and one warm call, then each concurrency of LEVELS (as in "1 2 3 4") until one misses the target.
+# arm.sh ARM OUT LEVELS: fresh server, one cold and one warm call, then each concurrency of LEVELS (as in "1 2 3 4") until one has more late units than LATE_LIMIT, by default the target of 0.01.
 # Needs CKPT, MODEL (its Hugging Face name), FDB (folder with the four v1.5 subsets), FDB_REVISION, PORT, SESSIONS, PAIRS (per subset) and CUDA_VISIBLE_DEVICES.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -23,11 +23,11 @@ for call in cold warm; do
 for level in $LEVELS; do
   python -m benchmarks.eval.benchmark_duplex_serving sweep --dataset v1.5 --concurrency "$level" --output "$OUT/c$level" -- \
     "${COMMON[@]}" --dataset-root "$FDB" --dataset-revision "$FDB_REVISION" --max-per-subset "$PAIRS" --timeout "${TIMEOUT:-600}"
-  python - "$OUT/c$level/serving.json" <<'P' || break
+  python - "$OUT/c$level/serving.json" "${LATE_LIMIT:-0.01}" <<'P' || break
 import json, sys
 level = json.load(open(sys.argv[1]))["levels"][0]
 print(level["concurrency"], "miss", level["unit_miss_rate"], "lag", level["unit_lag_s"], "failed", level["sessions_failed"])
-sys.exit(level["unit_miss_rate"] > 0.01)
+sys.exit(level["unit_miss_rate"] > float(sys.argv[2]))
 P
 done
 grep -i "attention.backend\|quantiz\|kv.cache.dtype\|max_total_num_tokens\|KV Cache is allocated\|Load weight end\|FP8\|scal" "$OUT/server.log" | cut -c1-400 | sort -u | head -40 || true
