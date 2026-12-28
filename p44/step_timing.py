@@ -47,6 +47,8 @@ def install(runner_class):
 
     def core():
         number = int(open(f"/proc/self/task/{threading.get_native_id()}/stat").read().rsplit(")", 1)[1].split()[36])
+        if os.environ.get("P44_CLOCK") != "1":  # the reading itself can take 20 ms on a core that was not read for a while
+            return number, None
         try:
             return number, int(open(f"/sys/devices/system/cpu/cpu{number}/cpufreq/scaling_cur_freq").read()) / 1e3
         except OSError:

@@ -455,13 +455,15 @@ class PersonaPlexModelRunner(ModelRunner):
         self.commit_frames(frames, result, requests)
 
 
-# Measurement only, not for upstream: p44/step_timing.py is active when P44_STEPS is set.
+# Measurement only, not for upstream: p44/ is active when P44_STEPS or P44_PIN is set.
 import os  # noqa: E402
 
-if os.environ.get("P44_STEPS"):
+if os.environ.get("P44_STEPS") or os.environ.get("P44_PIN"):
     import sys
 
     sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../../p44"))
+    from pin_thread import pin
     from step_timing import install
 
     install(PersonaPlexModelRunner)
+    pin(PersonaPlexModelRunner)
