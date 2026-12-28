@@ -453,3 +453,15 @@ class PersonaPlexModelRunner(ModelRunner):
         free_BK = self.free_codes().expand(len(requests), -1)
         frames = self.spell_frames(requests, result.next_token_ids, free_BK)
         self.commit_frames(frames, result, requests)
+
+
+# Measurement only, not for upstream: p44/step_timing.py is active when P44_STEPS is set.
+import os  # noqa: E402
+
+if os.environ.get("P44_STEPS"):
+    import sys
+
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../../p44"))
+    from step_timing import install
+
+    install(PersonaPlexModelRunner)
